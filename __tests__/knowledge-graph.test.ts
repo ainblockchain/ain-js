@@ -326,6 +326,37 @@ describe('KnowledgeGraph with MemoryBackend', () => {
       expect(titles).toContain('Child 1');
     });
 
+    it('should retain the longest lineage when a direct ancestor is listed first', async () => {
+      const id = await kg.explore(makeInput({
+        topicPath: 'ai/transformers',
+        title: 'Follow-up',
+        tags: `builds-on:${idA},builds-on:${idC}`,
+      }));
+
+      const lineage = await kg.getLineage(id);
+      expect(lineage.map(e => e.title)).toEqual([
+        'Follow-up', 'Grandchild', 'Child 1', 'Root Paper',
+      ]);
+    });
+
+    it('should explore a shorter incoming route even after hitting the depth limit', async () => {
+      await backend.createEdge({ type: 'BUILDS_ON', from: idC, to: idA });
+      await backend.createEdge({ type: 'BUILDS_ON', from: idD, to: idC });
+
+      const paths = await backend.traverse(idA, 'BUILDS_ON', 'in', 2);
+      expect(paths.map(path => path.nodes.map(node => node.id))).toContainEqual([idA, idC, idD]);
+      expect(paths.every(path => path.edges.length <= 2)).toBe(true);
+    });
+
+    it('should stop at a cycle without revisiting nodes in the current path', async () => {
+      await backend.createEdge({ type: 'BUILDS_ON', from: idA, to: idC });
+
+      const paths = await backend.traverse(idC, 'BUILDS_ON', 'out');
+      expect(paths.map(path => path.nodes.map(node => node.id))).toEqual([
+        [idC, idB], [idC, idB, idA],
+      ]);
+    });
+
     it('should get descendants', async () => {
       const descendants = await kg.getDescendants(idA);
       expect(descendants.length).toBe(2); // B and C

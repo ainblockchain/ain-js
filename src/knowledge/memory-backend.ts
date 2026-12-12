@@ -296,7 +296,8 @@ export class MemoryBackend implements GraphBackend {
   ): Promise<GraphPath[]> {
     const self = this;
     const paths: GraphPath[] = [];
-    const visited = new Set<string>();
+    // Block cycles within a path but allow other branches to reach the same node.
+    const onPath = new Set<string>([startId]);
 
     const dfs = function(currentId: string, currentPath: GraphPath, depth: number) {
       if (maxDepth !== undefined && depth >= maxDepth) return;
@@ -307,9 +308,7 @@ export class MemoryBackend implements GraphBackend {
       for (let i = 0; i < edges.length; i++) {
         const edge = edges[i];
         const nextId = direction === 'out' ? edge.to : edge.from;
-        if (visited.has(nextId)) continue;
-
-        visited.add(nextId);
+        if (onPath.has(nextId)) continue;
 
         const nextNode = self.findNodeById(nextId);
         if (!nextNode) continue;
@@ -320,14 +319,15 @@ export class MemoryBackend implements GraphBackend {
         };
 
         paths.push(newPath);
+        onPath.add(nextId);
         dfs(nextId, newPath, depth + 1);
+        onPath.delete(nextId);
       }
     };
 
     const startNode = this.findNodeById(startId);
     if (!startNode) return [];
 
-    visited.add(startId);
     const initialPath: GraphPath = { nodes: [startNode], edges: [] };
     dfs(startId, initialPath, 0);
 
